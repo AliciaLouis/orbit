@@ -66,3 +66,12 @@ class SqliteHistoryRepository:
             (memory_id,),
         ).fetchone()[0]
         return count > 0
+
+    def has_text_references(self, project_id: str, text: str) -> bool:
+        """Return True if any event in project_id still stores exact text in old_text/new_text."""
+        count = self.conn.execute(
+            "SELECT COUNT(*) FROM memory_event "
+            "WHERE project_id = ? AND (old_text = ? OR new_text = ?)",
+            (project_id, text, text),
+        ).fetchone()[0]
+        return count > 0

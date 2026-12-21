@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from ..shared.types import now_iso
@@ -34,3 +37,28 @@ def ensure_project(conn: sqlite3.Connection, project_id: str) -> None:
         "INSERT OR IGNORE INTO project (id, name, created_at) VALUES (?, ?, ?)",
         (project_id, project_id, now_iso()),
     )
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Run a block atomically using BEGIN IMMEDIATE, or a SAVEPOINT if already in a transaction."""
+    if conn.in_transaction:
+        savepoint = f"sp_{uuid.uuid4().hex[:12]}"
+        conn.execute(f"SAVEPOINT {savepoint}")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+            raise
+        else:
+            conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+    else:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield conn
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            conn.commit()

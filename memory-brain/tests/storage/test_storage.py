@@ -3,8 +3,8 @@ import pytest
 
 from memorybrain.config import Settings
 from memorybrain.container import build_container
-from memorybrain.lib.db import init_db
-from memorybrain.shared.errors import NotFoundError
+from memorybrain.lib.db import init_db, transaction
+from memorybrain.shared.errors import InvalidRequestError, NotFoundError
 from memorybrain.shared.types import (
     Category,
     ForgetRequest,
@@ -209,3 +209,86 @@ def test_file_backed_db_persistence_and_idempotent_migrations(tmp_path):
         assert c2.projects.list_ids() == ["proj1"]
     finally:
         c2.conn.close()
+
+
+def test_add_rejects_cross_project_source_id(c):
+    src_other = c.sources.add(Source(
+        id=new_id(), project_id="proj_b", kind=SourceKind.USER_MESSAGE,
+        agent="tester", raw_text="Other project secret.",
+    ))
+    with pytest.raises(InvalidRequestError):
+        _add_memory(c, project_id="proj_a", text="Borrowed source.", source_id=src_other.id)
+    assert c.memories.list("proj_a") == []
+
+
+def test_forget_redacts_repeated_occurrences_in_shared_source(c):
+    secret = "Secret token is tok-999."
+    sibling = "Public service port is 8080."
+    src = c.sources.add(Source(
+        id=new_id(), project_id="p", kind=SourceKind.USER_MESSAGE,
+        agent="tester", raw_text=f"{secret} Note: {sibling} Repeat: {secret}",
+    ))
+    m1 = _add_memory(c, text=secret, source_id=src.id)
+    m2 = _add_memory(c, text=sibling, source_id=src.id)
+
+    receipt = c.deletion.forget_with_receipt(ForgetRequest(project_id="p", memory_id=m1.id))
+    assert receipt.deleted_ids == [m1.id]
+    assert receipt.deleted_source_ids == []
+    assert receipt.redacted_source_ids == [src.id]
+    assert receipt.verified is True
+    assert receipt.remaining_issues == []
+
+    updated_src = c.sources.get(src.id)
+    assert updated_src is not None
+    assert secret not in updated_src.raw_text
+    assert updated_src.raw_text.count("[REDACTED]") == 2
+    assert sibling in updated_src.raw_text
+    assert c.memories.get(m2.id) is not None
+
+
+def test_verify_detects_remaining_cross_memory_history_reference(c, monkeypatch):
+    old_mem = _add_memory(c, text="We use MySQL 8.")
+    new_mem = _add_memory(c, text="We use PostgreSQL 16.", supersedes_id=old_mem.id)
+    c.history.add(MemoryEvent(
+        id=new_id(), memory_id=old_mem.id, project_id="p", event="outdated",
+        actor="agent", old_text=old_mem.text, new_text=new_mem.text,
+    ))
+    monkeypatch.setattr(c.history, "redact_text_references", lambda *_args, **_kw: 0)
+
+    receipt = c.deletion.forget_with_receipt(ForgetRequest(project_id="p", memory_id=new_mem.id))
+    assert receipt.verified is False
+    assert any(f"history reference still present: {new_mem.id}" in i
+               for i in receipt.remaining_issues)
+    assert all(new_mem.text not in i for i in receipt.remaining_issues)
+
+
+def test_nested_transaction_savepoint_and_rollback(c, monkeypatch):
+    m_outer = _add_memory(c, text="Outer memory kept.")
+    m_target = _add_memory(c, text="Target memory stays after rollback.")
+
+    with transaction(c.conn):
+        c.history.add(
+            MemoryEvent(id=new_id(), memory_id=m_outer.id, project_id="p",
+                        event="edited", actor="tester", new_text="outer edit"),
+            commit=False,
+        )
+        # Inner failing savepoint rolls back only its own work
+        with pytest.raises(RuntimeError, match="inner boom"):
+            with transaction(c.conn):
+                c.history.add(
+                    MemoryEvent(id=new_id(), memory_id=m_target.id, project_id="p",
+                                event="edited", actor="tester", new_text="inner edit"),
+                    commit=False,
+                )
+                raise RuntimeError("inner boom")
+
+        # Failing forget_with_receipt inside outer transaction rolls back via savepoint
+        monkeypatch.setattr(
+            c.memories, "delete", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("del fail"))
+        )
+        with pytest.raises(RuntimeError, match="del fail"):
+            c.deletion.forget_with_receipt(ForgetRequest(project_id="p", memory_id=m_target.id))
+
+    assert [e.new_text for e in c.history.list_for_memory(m_outer.id)] == ["outer edit"]
+    assert c.history.list_for_memory(m_target.id) == []
+    assert c.memories.get(m_target.id) is not None
