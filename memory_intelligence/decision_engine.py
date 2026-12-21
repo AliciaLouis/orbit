@@ -14,6 +14,9 @@ def process_input(text, existing_memories=None, source="user_input"):
     if existing_memories is None:
         existing_memories = []
 
+    # Copy existing memories so the original list is not modified
+    known_memories = list(existing_memories)
+
     facts = extract_facts(text)
     results = []
 
@@ -25,30 +28,32 @@ def process_input(text, existing_memories=None, source="user_input"):
         category = classify_fact(fact)
         confidence = calculate_confidence(fact)
 
-        # Check duplicate first
-        duplicate = is_duplicate(fact, existing_memories)
+        # Check whether this fact is already known
+        # Check uncertainty, contradiction and duplication
+        uncertain = detect_uncertainty(fact)
 
-        # Do not classify duplicates as contradictions
-        if duplicate:
-            contradiction = None
-        else:
-            contradiction = find_contradiction(
-                fact,
-                existing_memories
-            )
+        contradiction = find_contradiction(
+            fact,
+            known_memories
+        )
 
-        # Decide what to do with the fact
-        if duplicate:
-            decision = "SKIP"
-            reason = "Duplicate memory"
+        duplicate = is_duplicate(
+            fact,
+            known_memories
+        )
+
+# Decide what to do with the fact
+        if uncertain:
+            decision = "ASK"
+            reason = "Information is uncertain and needs confirmation"
 
         elif contradiction is not None:
             decision = "UPDATE"
             reason = "Contradicts an existing memory"
 
-        elif detect_uncertainty(fact):
-            decision = "ASK"
-            reason = "Information is uncertain"
+        elif duplicate:
+            decision = "SKIP"
+            reason = "Duplicate memory"
 
         elif importance >= 6 and confidence >= 0.7:
             decision = "STORE"
@@ -73,6 +78,10 @@ def process_input(text, existing_memories=None, source="user_input"):
             "source": source,
             "timestamp": timestamp
         })
+
+        # Make newly accepted facts available for checking later facts
+        if decision in ["STORE", "UPDATE"]:
+            known_memories.append(fact)
 
     return results
 

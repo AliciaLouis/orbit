@@ -122,6 +122,62 @@ class TestMemoryIntelligence(unittest.TestCase):
 
         self.assertEqual(results, [])
 
+    
+    # Test 15: Multiple facts in one conversation
+    def test_multiple_facts(self):
+        results = process_input(
+            "We decided to use Flask. The project deadline is January 15."
+        )
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["category"], "decision")
+        self.assertEqual(results[1]["category"], "deadline")
+
+    # Test 16: Same decision expressed using different wording
+    def test_semantically_similar_duplicate(self):
+        result = is_duplicate(
+            "We decided to use Flask",
+            ["We have chosen Flask for our project"]
+        )
+
+        self.assertTrue(result)
+
+    # Test 17: Contradictory deadlines
+    def test_contradictory_deadlines(self):
+        results = process_input(
+            "The project deadline is February 1.",
+            ["The project deadline is January 15."]
+        )
+
+        self.assertEqual(results[0]["decision"], "UPDATE")
+        self.assertIsNotNone(results[0]["contradicts"])
+
+    # Test 18: Uncertain information conflicting with an existing memory
+    def test_uncertain_conflicting_information(self):
+        results = process_input(
+            "Maybe we should use Django.",
+            ["We decided to use Flask."]
+        )
+
+        self.assertEqual(results[0]["decision"], "ASK")
+
+    # Test 19: Irrelevant information
+    def test_irrelevant_information(self):
+        results = process_input(
+            "I like blue. The weather is nice today."
+        )
+
+        self.assertEqual(results, [])
+
+    # Test 20: Repeated facts in the same input
+    def test_repeated_facts_in_same_input(self):
+        results = process_input(
+            "We decided to use Flask. We decided to use Flask."
+        )
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["decision"], "STORE")
+        self.assertEqual(results[1]["decision"], "SKIP")
 
 
 if __name__ == "__main__":
