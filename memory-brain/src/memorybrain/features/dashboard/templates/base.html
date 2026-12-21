@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MemoryBrain</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 900px; padding: 0 1rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #8884; vertical-align: top; }
+    .status-outdated { opacity: .55; text-decoration: line-through; }
+    .status-pending { background: #ffb30022; }
+    button { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>MemoryBrain</h1>
+  {% block content %}{% endblock %}
+</body>
+</html>

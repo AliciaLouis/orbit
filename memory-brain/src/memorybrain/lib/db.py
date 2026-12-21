@@ -1,0 +1,33 @@
+"""OWNER: Member 2. SQLite connection and migrations."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from ..shared.types import now_iso
+
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    path = str(db_path)
+    if path != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    """Run every .sql file in migrations/ in order. Each file must be idempotent."""
+    for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        conn.executescript(sql_file.read_text())
+    conn.commit()
+
+
+def ensure_project(conn: sqlite3.Connection, project_id: str) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO project (id, name, created_at) VALUES (?, ?, ?)",
+        (project_id, project_id, now_iso()),
+    )
