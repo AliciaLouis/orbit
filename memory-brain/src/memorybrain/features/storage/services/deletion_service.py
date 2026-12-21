@@ -1,17 +1,27 @@
 """OWNER: Member 2. 'Memory Deletion Manager' from the architecture diagram.
 
-forget = find matching memories -> wipe history text -> delete memory + index rows
-         -> delete the raw source if nothing else uses it.
-
-TODO (Member 2):
-- add a verification step: after deleting, search again and confirm nothing matches
-- return a receipt (what was removed from where)
+forget = find matching memories -> wipe history text (including cross-references)
+         -> delete memory + keyword/FTS5 index rows -> delete raw source if orphan
+         -> commit atomically -> verify nothing matching remains.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from ....shared.interfaces import HistoryRepository, MemoryRepository, SourceRepository
 from ....shared.text import keyword_set, tokenize
-from ....shared.types import ForgetRequest, ForgetResult, MemoryEvent, new_id
+from ....shared.types import ForgetRequest, ForgetResult, Memory, MemoryEvent, new_id
+
+
+@dataclass
+class DeletionReceipt:
+    """Detailed audit receipt produced by forget_with_receipt()."""
+    deleted_ids: list[str] = field(default_factory=list)
+    deleted_source_ids: list[str] = field(default_factory=list)
+    redacted_history_rows: int = 0
+    redacted_reference_rows: int = 0
+    verified: bool = True
+    remaining_issues: list[str] = field(default_factory=list)
 
 
 class DeletionService:
@@ -19,27 +29,100 @@ class DeletionService:
                  history: HistoryRepository):
         self.memories, self.sources, self.history = memories, sources, history
 
-    def _find_targets(self, request: ForgetRequest):
+    def _shared_sqlite_conn(self):
+        mem_conn = getattr(self.memories, "conn", None)
+        src_conn = getattr(self.sources, "conn", None)
+        hist_conn = getattr(self.history, "conn", None)
+        if mem_conn is not None and mem_conn is src_conn and mem_conn is hist_conn:
+            return mem_conn
+        return None
+
+    def _find_targets(self, request: ForgetRequest) -> list[Memory]:
         if request.memory_id:
             m = self.memories.get(request.memory_id)
             return [m] if m and m.project_id == request.project_id else []
         keywords = tokenize(request.query or "")
         if not keywords:
             return []
-        candidates = self.memories.search_keywords(request.project_id, keywords, limit=20)
+        candidates = self.memories.search_keywords(request.project_id, keywords, limit=500)
         qset = set(keywords)
         # keep a memory only if at least half of the query words appear in it
         return [m for m in candidates if len(qset & keyword_set(m.text)) / len(qset) >= 0.5]
 
+    def _verify(self, request: ForgetRequest, receipt: DeletionReceipt) -> None:
+        issues: list[str] = []
+        for memory_id in receipt.deleted_ids:
+            if self.memories.get(memory_id) is not None:
+                issues.append(f"memory still present: {memory_id}")
+            if hasattr(self.memories, "count_index_rows"):
+                counts = self.memories.count_index_rows(memory_id)
+                if counts["keyword"] > 0:
+                    issues.append(f"memory_keyword rows remain: {memory_id}")
+                if counts["fts"] > 0:
+                    issues.append(f"memory_fts rows remain: {memory_id}")
+            if hasattr(self.history, "has_text_for_memory") and self.history.has_text_for_memory(memory_id):
+                issues.append(f"history text still present: {memory_id}")
+
+        for source_id in receipt.deleted_source_ids:
+            if self.sources.get(source_id) is not None:
+                issues.append(f"source still present: {source_id}")
+
+        if request.query and self._find_targets(request):
+            remaining = [m.id for m in self._find_targets(request)]
+            issues.append(f"query still matches memories: {', '.join(remaining)}")
+
+        receipt.remaining_issues = issues
+        receipt.verified = not issues
+
+    def forget_with_receipt(self, request: ForgetRequest) -> DeletionReceipt:
+        receipt = DeletionReceipt()
+        targets = self._find_targets(request)
+        if not targets:
+            return receipt
+
+        conn = self._shared_sqlite_conn()
+        if conn is not None:
+            try:
+                for memory in targets:
+                    receipt.redacted_history_rows += self.history.redact_memory(
+                        memory.id, commit=False
+                    )
+                    if hasattr(self.history, "redact_text_references"):
+                        receipt.redacted_reference_rows += self.history.redact_text_references(
+                            memory.project_id, memory.text, commit=False
+                        )
+                    self.history.add(
+                        MemoryEvent(
+                            id=new_id(), memory_id=memory.id,
+                            project_id=memory.project_id, event="deleted", actor="user",
+                        ),
+                        commit=False,
+                    )
+                    if self.memories.delete(memory.id, commit=False):
+                        receipt.deleted_ids.append(memory.id)
+                    if memory.source_id and self.sources.delete_if_orphan(
+                        memory.source_id, commit=False
+                    ):
+                        receipt.deleted_source_ids.append(memory.source_id)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        else:
+            for memory in targets:
+                self.history.redact_memory(memory.id)
+                self.history.add(MemoryEvent(
+                    id=new_id(), memory_id=memory.id,
+                    project_id=memory.project_id, event="deleted", actor="user",
+                ))
+                if self.memories.delete(memory.id):
+                    receipt.deleted_ids.append(memory.id)
+                if memory.source_id and self.sources.delete_if_orphan(memory.source_id):
+                    receipt.deleted_source_ids.append(memory.source_id)
+
+        self._verify(request, receipt)
+        return receipt
+
     def forget(self, request: ForgetRequest) -> ForgetResult:
-        result = ForgetResult()
-        for memory in self._find_targets(request):
-            self.history.redact_memory(memory.id)
-            self.history.add(MemoryEvent(id=new_id(), memory_id=memory.id,
-                                         project_id=memory.project_id, event="deleted",
-                                         actor="user"))
-            self.memories.delete(memory.id)
-            if memory.source_id:
-                self.sources.delete_if_orphan(memory.source_id)
-            result.deleted_ids.append(memory.id)
-        return result
+        receipt = self.forget_with_receipt(request)
+        return ForgetResult(deleted_ids=receipt.deleted_ids)
