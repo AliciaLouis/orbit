@@ -42,5 +42,61 @@ class TestMemoryIntelligence(unittest.TestCase):
         self.assertEqual(results[0]["decision"], "STORE")
 
 
+    def test_similar_duplicate_detection(self):
+        from duplicate_detection import is_duplicate
+
+        result = is_duplicate(
+            "We decided to use Flask",
+            ["We have chosen Flask for our project"]
+        )
+
+        self.assertTrue(result)
+
+    def test_different_memory(self):
+        from duplicate_detection import is_duplicate
+
+        result = is_duplicate(
+            "We decided to use Flask",
+            ["Our project deadline is January 15"]
+        )
+
+        self.assertFalse(result)
+
+    
+    def test_uncertainty_detection(self):
+        from uncertainty_detection import detect_uncertainty
+
+        self.assertTrue(
+            detect_uncertainty("I think we should use Flask")
+        )
+
+        self.assertFalse(
+            detect_uncertainty("We decided to use Flask")
+        )
+
+    def test_confidence_scoring(self):
+        from uncertainty_detection import calculate_confidence
+
+        self.assertGreater(
+            calculate_confidence("We decided to use Flask"),
+            calculate_confidence("Maybe we should use Flask")
+        )
+
+    def test_uncertain_fact_requires_confirmation(self):
+        results = process_input(
+            "We decided to use Flask. Maybe we should use Django."
+        )
+
+        self.assertEqual(results[1]["decision"], "ASK")
+
+    def test_contradiction_update(self):
+        results = process_input(
+            "We decided to use Django.",
+            ["We decided to use Flask."]
+        )
+
+        self.assertEqual(results[0]["decision"], "UPDATE")
+
+
 if __name__ == "__main__":
     unittest.main()

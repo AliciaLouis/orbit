@@ -3,6 +3,8 @@ from fact_extraction import extract_facts
 from importance_scoring import calculate_importance
 from classification import classify_fact
 from duplicate_detection import is_duplicate
+from contradiction_detection import find_contradiction
+from uncertainty_detection import detect_uncertainty, calculate_confidence
 
 
 def process_input(text, existing_memories=None):
@@ -17,24 +19,45 @@ def process_input(text, existing_memories=None):
 
         importance = calculate_importance(fact)
         category = classify_fact(fact)
+        confidence = calculate_confidence(fact)
+
+        contradiction = find_contradiction(
+            fact,
+            existing_memories
+        )
 
         if is_duplicate(fact, existing_memories):
             decision = "SKIP"
+            reason = "Duplicate memory"
 
-        elif importance >= 6:
+        elif contradiction is not None:
+            decision = "UPDATE"
+            reason = "Contradicts an existing memory"
+
+        elif detect_uncertainty(fact):
+            decision = "ASK"
+            reason = "Information is uncertain"
+
+        elif importance >= 6 and confidence >= 0.7:
             decision = "STORE"
+            reason = "Important and sufficiently reliable information"
 
         elif importance >= 3:
             decision = "ASK"
+            reason = "Information needs confirmation"
 
         else:
             decision = "SKIP"
+            reason = "Low importance"
 
         results.append({
             "fact": fact,
             "importance": importance,
             "category": category,
-            "decision": decision
+            "confidence": confidence,
+            "decision": decision,
+            "reason": reason,
+            "contradicts": contradiction
         })
 
     return results
@@ -42,13 +65,11 @@ def process_input(text, existing_memories=None):
 
 if __name__ == "__main__":
 
-    user_input = """
-    We decided to use Flask for our project.
-    The project deadline is January 15.
-    I like blue colour.
-    """
+    existing = [
+        "We decided to use Flask for our project."
+    ]
 
-    output = process_input(user_input)
+    new_input = "We decided to use Django for our project."
 
-    for item in output:
+    for item in process_input(new_input, existing):
         print(item)
