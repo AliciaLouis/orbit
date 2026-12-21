@@ -1,4 +1,6 @@
 
+from datetime import datetime, timezone
+
 from fact_extraction import extract_facts
 from importance_scoring import calculate_importance
 from classification import classify_fact
@@ -7,13 +9,16 @@ from contradiction_detection import find_contradiction
 from uncertainty_detection import detect_uncertainty, calculate_confidence
 
 
-def process_input(text, existing_memories=None):
+def process_input(text, existing_memories=None, source="user_input"):
 
     if existing_memories is None:
         existing_memories = []
 
     facts = extract_facts(text)
     results = []
+
+    # Record when this input was processed
+    timestamp = datetime.now(timezone.utc).isoformat()
 
     for fact in facts:
 
@@ -57,7 +62,9 @@ def process_input(text, existing_memories=None):
             "confidence": confidence,
             "decision": decision,
             "reason": reason,
-            "contradicts": contradiction
+            "contradicts": contradiction,
+            "source": source,
+            "timestamp": timestamp
         })
 
     return results
@@ -71,5 +78,9 @@ if __name__ == "__main__":
 
     new_input = "We decided to use Django for our project."
 
-    for item in process_input(new_input, existing):
+    for item in process_input(
+        new_input,
+        existing,
+        source="project_discussion"
+    ):
         print(item)

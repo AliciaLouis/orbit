@@ -97,6 +97,32 @@ class TestMemoryIntelligence(unittest.TestCase):
 
         self.assertEqual(results[0]["decision"], "UPDATE")
 
+    
+    def test_source_tracking(self):
+        results = process_input(
+            "We decided to use Flask.",
+            source="team_discussion"
+        )
+
+        self.assertEqual(
+            results[0]["source"],
+            "team_discussion"
+        )
+
+    def test_timestamp_tracking(self):
+        results = process_input(
+            "We decided to use Flask."
+        )
+
+        self.assertIn("timestamp", results[0])
+        self.assertTrue(results[0]["timestamp"])
+
+    def test_empty_input(self):
+        results = process_input("")
+
+        self.assertEqual(results, [])
+
+
 
 if __name__ == "__main__":
     unittest.main()
