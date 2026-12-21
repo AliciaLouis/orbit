@@ -16,13 +16,16 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    if path != ":memory:":
+        conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
 def init_db(conn: sqlite3.Connection) -> None:
     """Run every .sql file in migrations/ in order. Each file must be idempotent."""
     for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
-        conn.executescript(sql_file.read_text())
+        conn.executescript(sql_file.read_text(encoding="utf-8"))
     conn.commit()
 
 
