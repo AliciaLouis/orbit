@@ -39,3 +39,21 @@ class SqliteSourceRepository:
         if commit:
             self.conn.commit()
         return cur.rowcount > 0
+
+    def redact_text(self, source_id: str, forgotten_text: str, *, commit: bool = True) -> bool:
+        """Replace every exact occurrence of forgotten_text in a shared source's raw_text."""
+        needle = forgotten_text.strip()
+        if not needle:
+            return False
+        row = self.conn.execute(
+            "SELECT raw_text FROM source WHERE id = ?", (source_id,)
+        ).fetchone()
+        if not row or needle not in row["raw_text"]:
+            return False
+        redacted = row["raw_text"].replace(needle, "[REDACTED]")
+        self.conn.execute(
+            "UPDATE source SET raw_text = ? WHERE id = ?", (redacted, source_id)
+        )
+        if commit:
+            self.conn.commit()
+        return True

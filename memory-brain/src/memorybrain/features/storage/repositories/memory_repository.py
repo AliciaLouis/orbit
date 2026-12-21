@@ -8,7 +8,7 @@ from __future__ import annotations
 import sqlite3
 
 from ....lib.db import ensure_project
-from ....shared.errors import NotFoundError
+from ....shared.errors import InvalidRequestError, NotFoundError
 from ....shared.text import keyword_set
 from ....shared.types import Category, Memory, MemoryStatus, now_iso
 
@@ -62,6 +62,15 @@ class SqliteMemoryRepository:
     def add(self, memory: Memory) -> Memory:
         _validate_score("confidence", memory.confidence)
         _validate_score("importance", memory.importance)
+        if memory.source_id is not None:
+            src_row = self.conn.execute(
+                "SELECT project_id FROM source WHERE id = ?", (memory.source_id,)
+            ).fetchone()
+            if src_row is not None and src_row["project_id"] != memory.project_id:
+                raise InvalidRequestError(
+                    f"source {memory.source_id} belongs to project "
+                    f"{src_row['project_id']!r}, not {memory.project_id!r}"
+                )
         ensure_project(self.conn, memory.project_id)
         self.conn.execute(
             """INSERT INTO memory (id, project_id, text, category, status, confidence,
