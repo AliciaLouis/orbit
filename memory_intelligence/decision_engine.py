@@ -17,7 +17,6 @@ def process_input(text, existing_memories=None, source="user_input"):
     facts = extract_facts(text)
     results = []
 
-    # Record when this input was processed
     timestamp = datetime.now(timezone.utc).isoformat()
 
     for fact in facts:
@@ -26,12 +25,20 @@ def process_input(text, existing_memories=None, source="user_input"):
         category = classify_fact(fact)
         confidence = calculate_confidence(fact)
 
-        contradiction = find_contradiction(
-            fact,
-            existing_memories
-        )
+        # Check duplicate first
+        duplicate = is_duplicate(fact, existing_memories)
 
-        if is_duplicate(fact, existing_memories):
+        # Do not classify duplicates as contradictions
+        if duplicate:
+            contradiction = None
+        else:
+            contradiction = find_contradiction(
+                fact,
+                existing_memories
+            )
+
+        # Decide what to do with the fact
+        if duplicate:
             decision = "SKIP"
             reason = "Duplicate memory"
 
