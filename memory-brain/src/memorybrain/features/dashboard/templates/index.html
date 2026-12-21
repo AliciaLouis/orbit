@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Project:
+  {% for p in projects %}<a href="/?project={{ p }}">{{ p }}</a>{% if not loop.last %} | {% endif %}{% endfor %}
+  {% if not projects %}<em>none yet</em>{% endif %}
+</p>
+<h2>{{ current }}</h2>
+<table>
+  <tr><th>Memory</th><th>Type</th><th>Status</th><th>Conf.</th><th></th></tr>
+  {% for m in memories %}
+  <tr class="status-{{ m.status.value }}">
+    <td>{{ m.text }}</td>
+    <td>{{ m.category.value }}</td>
+    <td>{{ m.status.value }}</td>
+    <td>{{ "%.1f"|format(m.confidence) }}</td>
+    <td>
+      {% if m.status.value == "pending" %}
+      <form method="post" action="/memory/{{ m.id }}/approve?project={{ current }}" style="display:inline">
+        <button>Approve</button></form>
+      {% endif %}
+      <form method="post" action="/memory/{{ m.id }}/delete?project={{ current }}" style="display:inline">
+        <button>Delete</button></form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5"><em>No memories yet.</em></td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

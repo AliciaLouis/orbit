@@ -1,0 +1,20 @@
+# Replace the handles with your teammates' GitHub usernames.
+/src/memorybrain/features/mcp_server/   @member1
+/src/memorybrain/container.py           @member1
+/src/memorybrain/main.py                @member1
+/tests/mcp_server/                      @member1
+
+/src/memorybrain/features/storage/      @member2
+/src/memorybrain/lib/                   @member2
+/tests/storage/                         @member2
+
+/src/memorybrain/features/intelligence/ @member3
+/tests/intelligence/                    @member3
+
+/src/memorybrain/features/retrieval/    @member4
+/src/memorybrain/features/dashboard/    @member4
+/tests/retrieval/                       @member4
+/tests/dashboard/                       @member4
+
+# Shared contracts: every change needs approval from ALL four members.
+/src/memorybrain/shared/                @member1 @member2 @member3 @member4

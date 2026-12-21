@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memorybrain"
+version = "0.1.0"
+description = "Shared, trustworthy memory layer for MCP-compatible IDE agents"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=1.2.0,<2",  # v2 renamed FastMCP; migrate together, not mid-project
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.4"]
+
+[project.scripts]
+memorybrain-mcp = "memorybrain.main:main"
+memorybrain-dashboard = "memorybrain.features.dashboard.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+memorybrain = ["lib/migrations/*.sql", "features/dashboard/templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
