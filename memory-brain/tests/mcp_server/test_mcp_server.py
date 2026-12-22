@@ -1,18 +1,28 @@
 """Member 1: MCP server tools, handlers, project id resolution, container lifecycle, and CLI."""
 import asyncio
+import json
 import re
 import shutil
 import sqlite3
 import subprocess
 
 import pytest
+from fastapi.testclient import TestClient
 
 from memorybrain.config import Settings
 from memorybrain.container import _normalize_db_path, build_container
+from memorybrain.features.dashboard.app import create_app
+from memorybrain.features.mcp_server.configure import SUPPORTED_CLIENTS, render_client_config
 from memorybrain.features.mcp_server.handlers.forget_handler import handle_forget
 from memorybrain.features.mcp_server.handlers.recall_handler import handle_recall
 from memorybrain.features.mcp_server.handlers.remember_handler import handle_remember
-from memorybrain.features.mcp_server.server import _run_tool, create_server
+from memorybrain.features.mcp_server.rules import (
+    GENERAL_RULES,
+    RULES_VERSION,
+    build_server_instructions,
+    redact_secrets,
+)
+from memorybrain.features.mcp_server.server import _record_mcp_call, _run_tool, create_server
 from memorybrain.features.mcp_server.utils.project import (
     normalize_git_remote,
     project_id_from_remote,
@@ -221,3 +231,96 @@ def test_main_parse_args():
 
     with pytest.raises(SystemExit):
         parse_args(["--token-budget", "0"])
+
+    cfg = parse_args(["--print-config", "antigravity", "--db", "/tmp/mb.db"])
+    assert cfg.print_config == "antigravity"
+    assert cfg.db_path == "/tmp/mb.db"
+
+
+def test_mcp_calls_logged_for_dashboard_with_tokens_and_redaction(c):
+    server = create_server(c)
+    asyncio.run(server.call_tool("remember", {
+        "text": "We use FastAPI with api_key=supersecret12345 for the backend.",
+        "project_id": "dash-p",
+        "agent": "antigravity",
+    }))
+    asyncio.run(server.call_tool("recall", {
+        "query": "FastAPI backend",
+        "project_id": "dash-p",
+        "token_budget": 200,
+    }))
+    asyncio.run(server.call_tool("remember", {
+        "text": "   ",
+        "project_id": "dash-p",
+        "agent": "antigravity",
+    }))
+    asyncio.run(server.call_tool("forget", {
+        "query": "FastAPI backend",
+        "project_id": "dash-p",
+    }))
+
+    client = TestClient(create_app(c))
+    resp = client.get("/api/mcp-calls?project=dash-p&limit=10")
+    assert resp.status_code == 200
+    calls = resp.json()
+    assert len(calls) == 4
+    by_tool = {call["tool_name"] for call in calls}
+    assert by_tool == {"remember", "recall", "forget"}
+
+    recall_call = next(call for call in calls if call["tool_name"] == "recall")
+    assert recall_call["tokens_used"] > 0
+    assert recall_call["duration_ms"] >= 0.0
+
+    for call in calls:
+        assert "supersecret12345" not in call["input_summary"]
+        assert "supersecret12345" not in call["result_summary"]
+
+
+def test_record_mcp_call_swallows_logger_errors(c, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("log db down")
+
+    monkeypatch.setattr(c.mcp_calls, "log", boom)
+    # Must never break MCP tool execution
+    _record_mcp_call(c, "recall", "p", "q", "ok", tokens_used=5, duration_ms=1.0)
+
+
+def test_general_rules_and_secret_redaction():
+    assert RULES_VERSION
+    assert len(GENERAL_RULES) >= 5
+    instructions = build_server_instructions()
+    assert "recall" in instructions
+    assert "external" in instructions
+
+    cleaned = redact_secrets("token=abc api_key=my_secret_value sk-1234567890abcdef1234")
+    assert "my_secret_value" not in cleaned
+    assert "sk-1234567890abcdef1234" not in cleaned
+    assert "[REDACTED]" in cleaned
+
+
+def test_configure_renders_all_supported_clients():
+    for client in SUPPORTED_CLIENTS:
+        rendered = render_client_config(
+            client,
+            python_path="/opt/venv/bin/python",
+            db_path="/home/dev/.memorybrain/memorybrain.db",
+            token_budget=1200,
+        )
+        if client == "codex":
+            assert "[mcp_servers.memorybrain]" in rendered
+            assert 'MEMORYBRAIN_TOKEN_BUDGET = "1200"' in rendered
+        elif client == "vscode":
+            data = json.loads(rendered)
+            entry = data["servers"]["memorybrain"]
+            assert entry["type"] == "stdio"
+            assert entry["env"]["MEMORYBRAIN_TOKEN_BUDGET"] == "1200"
+        else:
+            data = json.loads(rendered)
+            entry = data["mcpServers"]["memorybrain"]
+            assert entry["args"] == ["-m", "memorybrain.main"]
+            assert entry["env"]["MEMORYBRAIN_TOKEN_BUDGET"] == "1200"
+            if client in {"antigravity", "windsurf"}:
+                assert entry["disabled"] is False
+
+    with pytest.raises(ValueError):
+        render_client_config("unknown-ide")

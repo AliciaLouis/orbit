@@ -174,11 +174,13 @@ def test_thirty_sessions_restart_update_abstention_deletion_and_token_savings(tm
             reader, "kubernetes helm chart ingress controller", project_id=project
         )
 
-        # Deletion removes recalled target
+        # Deletion removes recalled target (other sessions sharing "worker" remain)
         target = handle_recall(reader, "module_05 worker queue_05", project_id=project)
         target_id = _extract_id(target)
         deleted = handle_forget(reader, memory_id=target_id, project_id=project)
         assert deleted == f"Deleted 1 memory: {target_id}"
-        assert "No relevant memory" in handle_recall(
-            reader, "module_05 worker queue_05", project_id=project
-        )
+        after_delete = handle_recall(reader, "module_05 worker queue_05", project_id=project)
+        assert target_id not in after_delete
+        assert "module_05" not in after_delete
+        # Specific query targeting only the deleted item must abstain
+        assert "No relevant memory" in handle_recall(reader, "module_05", project_id=project)

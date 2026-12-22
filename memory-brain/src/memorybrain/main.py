@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from .config import Settings
 from .container import build_container
+from .features.mcp_server.configure import SUPPORTED_CLIENTS, render_client_config
 from .features.mcp_server.server import create_server
 
 
@@ -24,7 +25,7 @@ def _positive_int(raw: str) -> int:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="memorybrain-mcp",
-        description="Start the MemoryBrain MCP server over stdio.",
+        description="Start the MemoryBrain MCP server over stdio or print IDE client configs.",
     )
     parser.add_argument(
         "--db",
@@ -38,6 +39,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=_positive_int,
         default=None,
         help="Default recall token budget (overrides MEMORYBRAIN_TOKEN_BUDGET).",
+    )
+    parser.add_argument(
+        "--print-config",
+        dest="print_config",
+        choices=SUPPORTED_CLIENTS,
+        default=None,
+        help="Print a ready-to-paste MCP config snippet for the given IDE client and exit.",
     )
     return parser.parse_args(argv)
 
@@ -53,14 +61,23 @@ def _configure_logging() -> None:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
-    _configure_logging()
-
     env = Settings.from_env()
+    budget = args.token_budget if args.token_budget is not None else env.default_token_budget
+
+    if args.print_config:
+        print(
+            render_client_config(
+                args.print_config,
+                db_path=args.db_path,
+                token_budget=budget,
+            )
+        )
+        return
+
+    _configure_logging()
     settings = Settings(
         db_path=args.db_path if args.db_path is not None else env.db_path,
-        default_token_budget=(
-            args.token_budget if args.token_budget is not None else env.default_token_budget
-        ),
+        default_token_budget=budget,
         dashboard_port=env.dashboard_port,
     )
 
