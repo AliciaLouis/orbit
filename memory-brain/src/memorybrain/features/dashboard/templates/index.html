@@ -1,29 +1,127 @@
 {% extends "base.html" %}
 {% block content %}
-<p>Project:
-  {% for p in projects %}<a href="/?project={{ p }}">{{ p }}</a>{% if not loop.last %} | {% endif %}{% endfor %}
-  {% if not projects %}<em>none yet</em>{% endif %}
-</p>
-<h2>{{ current }}</h2>
-<table>
-  <tr><th>Memory</th><th>Type</th><th>Status</th><th>Conf.</th><th></th></tr>
-  {% for m in memories %}
-  <tr class="status-{{ m.status.value }}">
-    <td>{{ m.text }}</td>
-    <td>{{ m.category.value }}</td>
-    <td>{{ m.status.value }}</td>
-    <td>{{ "%.1f"|format(m.confidence) }}</td>
-    <td>
-      {% if m.status.value == "pending" %}
-      <form method="post" action="/memory/{{ m.id }}/approve?project={{ current }}" style="display:inline">
-        <button>Approve</button></form>
-      {% endif %}
-      <form method="post" action="/memory/{{ m.id }}/delete?project={{ current }}" style="display:inline">
-        <button>Delete</button></form>
-    </td>
-  </tr>
-  {% else %}
-  <tr><td colspan="5"><em>No memories yet.</em></td></tr>
-  {% endfor %}
-</table>
+<style>
+  .fs-shell { display: flex; gap: 20px; align-items: flex-start; }
+  .fs-sidebar {
+    width: 220px; flex-shrink: 0; border: 1px solid #e2e8f0; border-radius: 6px;
+    background: #f8fafc; padding: 12px; font-size: 14px;
+  }
+  .fs-sidebar h4 { margin: 0 0 8px 0; font-size: 12px; text-transform: uppercase; color: #64748b; letter-spacing: 0.04em; }
+  .fs-tree { list-style: none; padding: 0; margin: 0; }
+  .fs-tree li { margin: 4px 0; }
+  .fs-tree a { display: block; padding: 4px 8px; border-radius: 4px; text-decoration: none; color: #1e293b; }
+  .fs-tree a:hover { background: #e2e8f0; }
+  .fs-tree a.active { background: #0f172a; color: #fff; font-weight: 600; }
+  .fs-sub { list-style: none; padding-left: 16px; margin: 4px 0 8px 0; font-size: 13px; }
+  .fs-main { flex: 1; min-width: 0; }
+  .fs-topbar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    gap: 12px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 6px; margin-bottom: 14px;
+  }
+  .fs-breadcrumb { font-size: 14px; color: #475569; }
+  .fs-breadcrumb strong { color: #0f172a; }
+  .fs-section-title { margin: 18px 0 8px 0; font-size: 15px; color: #0f172a; }
+</style>
+
+<div class="fs-shell">
+  <aside class="fs-sidebar">
+    <h4>📁 Projects</h4>
+    <ul class="fs-tree">
+      {% for p in projects %}
+      <li>
+        <a href="/?project={{ p }}" class="{% if p == current %}active{% endif %}">
+          📁 {{ p }} <span style="opacity:0.75;">({{ project_counts.get(p, 0) }})</span>
+        </a>
+        {% if p == current %}
+        <ul class="fs-sub">
+          <li><a href="#memories">📄 Memories ({{ memory_rows|length }})</a></li>
+          <li><a href="#mcp-calls">⚡ MCP Calls ({{ mcp_calls|length }})</a></li>
+        </ul>
+        {% endif %}
+      </li>
+      {% else %}
+      <li><em>No projects yet</em></li>
+      {% endfor %}
+    </ul>
+  </aside>
+
+  <main class="fs-main">
+    <div class="fs-topbar">
+      <div class="fs-breadcrumb">📁 Projects / <strong>{{ current }}</strong></div>
+      <form method="post" action="/settings/token-budget?project={{ current }}" style="display:flex; align-items:center; gap:6px;">
+        <label for="token_budget"><strong>Token Limit:</strong></label>
+        <input id="token_budget" name="token_budget" type="number" min="50" step="50" value="{{ token_budget }}" style="width:80px;" />
+        <button type="submit">Update</button>
+      </form>
+    </div>
+
+    <h3 id="memories" class="fs-section-title">📄 Memories</h3>
+    <table>
+      <tr><th>Memory</th><th>Type</th><th>Status</th><th>Conf.</th><th>Source</th><th>History</th><th>Conflicts</th><th>Actions</th></tr>
+      {% for row in memory_rows %}
+      {% set m = row.memory %}
+      <tr class="status-{{ m.status.value }}" style="cursor:pointer;" onclick="var d=document.getElementById('detail-{{ m.id }}'); d.style.display = d.style.display === 'none' ? 'table-row' : 'none';">
+        <td>{{ m.text }}</td>
+        <td>{{ m.category.value }}</td>
+        <td>{{ m.status.value }}</td>
+        <td>{{ "%.1f"|format(m.confidence) }}</td>
+        <td>{% if row.source %}{{ row.source.kind.value }} ({{ row.source.agent }}){% else %}<em>-</em>{% endif %}</td>
+        <td>{{ row.history|length }} event(s){% if row.history %} ({{ row.history[-1].event }}){% endif %}</td>
+        <td>{% if row.supersedes %}Replaces: {{ row.supersedes.text[:40] }}{% else %}<em>-</em>{% endif %}</td>
+        <td onclick="event.stopPropagation();">
+          {% if m.status.value == "pending" %}
+          <form method="post" action="/memory/{{ m.id }}/approve?project={{ current }}" style="display:inline">
+            <button>Approve</button></form>
+          {% endif %}
+          <form method="post" action="/memory/{{ m.id }}/delete?project={{ current }}" style="display:inline">
+            <button>Delete</button></form>
+        </td>
+      </tr>
+      <tr id="detail-{{ m.id }}" style="display:none; background:#f8fafc;">
+        <td colspan="8" style="padding:10px;">
+          <div><strong>ID:</strong> {{ m.id }} | <strong>Importance:</strong> {{ "%.1f"|format(m.importance) }} | <strong>Updated:</strong> {{ m.updated_at }}</div>
+          {% if row.source %}
+          <div style="margin-top:6px;"><strong>Source:</strong> {{ row.source.kind.value }} by <code>{{ row.source.agent }}</code> — <em>{{ row.source.raw_text }}</em></div>
+          {% endif %}
+          {% if row.supersedes %}
+          <div style="margin-top:6px;"><strong>Supersedes:</strong> [{{ row.supersedes.id }}] {{ row.supersedes.text }}</div>
+          {% endif %}
+          {% if row.history %}
+          <div style="margin-top:6px;"><strong>History:</strong>
+            <ul style="margin:4px 0 0 18px;">
+              {% for ev in row.history %}
+              <li>{{ ev.at }} — <strong>{{ ev.event }}</strong> ({{ ev.actor }})</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+          <form method="post" action="/memory/{{ m.id }}/edit?project={{ current }}" style="margin-top:8px; display:flex; gap:6px;">
+            <input type="text" name="text" value="{{ m.text }}" style="flex:1;" />
+            <button type="submit">Save Edit</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8"><em>No memories yet.</em></td></tr>
+      {% endfor %}
+    </table>
+
+    <h3 id="mcp-calls" class="fs-section-title">⚡ Recent MCP Calls</h3>
+    <table>
+      <tr><th>Tool</th><th>Input</th><th>Result</th><th>Tokens</th><th>Time (ms)</th></tr>
+      {% for call in mcp_calls %}
+      <tr>
+        <td>{{ call.tool_name }}</td>
+        <td>{{ call.input_summary }}</td>
+        <td>{{ call.result_summary }}</td>
+        <td>{{ call.tokens_used }}</td>
+        <td>{{ call.duration_ms }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5"><em>No MCP calls recorded yet.</em></td></tr>
+      {% endfor %}
+    </table>
+  </main>
+</div>
 {% endblock %}

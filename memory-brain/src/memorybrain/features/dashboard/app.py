@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -29,10 +29,40 @@ def create_app(container: Container | None = None) -> FastAPI:
         projects = c.projects.list_ids()
         current = project or (projects[0] if projects else "default")
         memories = c.memories.list(current)
+        memory_rows = [
+            {
+                "memory": m,
+                "source": c.sources.get(m.source_id) if m.source_id else None,
+                "history": c.history.list_for_memory(m.id),
+                "supersedes": c.memories.get(m.supersedes_id) if m.supersedes_id else None,
+            }
+            for m in memories
+        ]
         mcp_calls = c.mcp_calls.list_recent(current, limit=25)
+        project_counts = {p: len(c.memories.list(p)) for p in projects}
         return TEMPLATES.TemplateResponse(request, "index.html", {
-            "projects": projects, "current": current, "memories": memories,
-            "mcp_calls": mcp_calls})
+            "projects": projects, "project_counts": project_counts,
+            "current": current, "memories": memories,
+            "memory_rows": memory_rows, "mcp_calls": mcp_calls,
+            "token_budget": c.settings.default_token_budget})
+
+    @app.post("/settings/token-budget")
+    def update_token_budget(token_budget: int = Form(...), project: str = "default"):
+        if token_budget > 0:
+            c.settings.default_token_budget = token_budget
+        return RedirectResponse(f"/?project={project}", status_code=303)
+
+    @app.post("/memory/{memory_id}/edit")
+    def edit_memory(memory_id: str, text: str = Form(...), project: str = "default"):
+        memory = c.memories.get(memory_id)
+        if memory and text.strip():
+            old_text = memory.text
+            memory.text = text.strip()
+            c.memories.update(memory)
+            c.history.add(MemoryEvent(id=new_id(), memory_id=memory_id,
+                                      project_id=memory.project_id, event="edited",
+                                      actor="user", old_text=old_text, new_text=memory.text))
+        return RedirectResponse(f"/?project={project}", status_code=303)
 
     @app.get("/api/mcp-calls")
     def list_mcp_calls(project: str | None = None, limit: int = 50):
