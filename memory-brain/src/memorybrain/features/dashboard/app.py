@@ -29,8 +29,27 @@ def create_app(container: Container | None = None) -> FastAPI:
         projects = c.projects.list_ids()
         current = project or (projects[0] if projects else "default")
         memories = c.memories.list(current)
+        mcp_calls = c.mcp_calls.list_recent(current, limit=25)
         return TEMPLATES.TemplateResponse(request, "index.html", {
-            "projects": projects, "current": current, "memories": memories})
+            "projects": projects, "current": current, "memories": memories,
+            "mcp_calls": mcp_calls})
+
+    @app.get("/api/mcp-calls")
+    def list_mcp_calls(project: str | None = None, limit: int = 50):
+        calls = c.mcp_calls.list_recent(project, limit=limit)
+        return [
+            {
+                "id": call.id,
+                "tool_name": call.tool_name,
+                "project_id": call.project_id,
+                "input_summary": call.input_summary,
+                "result_summary": call.result_summary,
+                "tokens_used": call.tokens_used,
+                "duration_ms": call.duration_ms,
+                "created_at": call.created_at,
+            }
+            for call in calls
+        ]
 
     @app.post("/memory/{memory_id}/delete")
     def delete(memory_id: str, project: str = "default"):
