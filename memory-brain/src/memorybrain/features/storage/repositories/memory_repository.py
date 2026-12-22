@@ -34,6 +34,11 @@ class SqliteMemoryRepository:
             "INSERT INTO memory_keyword (memory_id, keyword) VALUES (?, ?)",
             [(memory.id, kw) for kw in keyword_set(memory.text)],
         )
+        self.conn.execute("DELETE FROM memory_fts WHERE memory_id = ?", (memory.id,))
+        self.conn.execute(
+            "INSERT INTO memory_fts (memory_id, text) VALUES (?, ?)",
+            (memory.id, memory.text),
+        )
 
     def add(self, memory: Memory) -> Memory:
         ensure_project(self.conn, memory.project_id)
@@ -85,21 +90,23 @@ class SqliteMemoryRepository:
                         limit: int = 50) -> list[Memory]:
         if not keywords:
             return []
-        sql = f"""SELECT m.*, COUNT(k.keyword) AS hits FROM memory m
-                  JOIN memory_keyword k ON k.memory_id = m.id
-                  WHERE m.project_id = ? AND k.keyword IN ({','.join('?' * len(keywords))})"""
-        params: list = [project_id, *keywords]
+        fts_query = " OR ".join(f'"{kw}"' for kw in keywords)
+        sql = """SELECT m.* FROM memory m
+                 JOIN memory_fts f ON f.memory_id = m.id
+                 WHERE m.project_id = ? AND memory_fts MATCH ?"""
+        params: list = [project_id, fts_query]
         if statuses:
             sql += f" AND m.status IN ({','.join('?' * len(statuses))})"
             params += [s.value for s in statuses]
-        sql += " GROUP BY m.id ORDER BY hits DESC LIMIT ?"
+        sql += " ORDER BY bm25(memory_fts) LIMIT ?"
         params.append(limit)
         return [_row_to_memory(r) for r in self.conn.execute(sql, params)]
 
     def delete(self, memory_id: str) -> bool:
-        """Hard delete. Keyword rows go with it (ON DELETE CASCADE)."""
+        """Hard delete. Keyword and FTS rows go with it."""
         self.conn.execute("UPDATE memory SET supersedes_id = NULL WHERE supersedes_id = ?",
                           (memory_id,))
+        self.conn.execute("DELETE FROM memory_fts WHERE memory_id = ?", (memory_id,))
         cur = self.conn.execute("DELETE FROM memory WHERE id = ?", (memory_id,))
         self.conn.commit()
         return cur.rowcount > 0

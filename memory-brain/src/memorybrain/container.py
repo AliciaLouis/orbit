@@ -12,6 +12,7 @@ from .config import Settings
 from .features.intelligence.memory_engine import MemoryEngine
 from .features.retrieval.retrieval_service import RetrievalService
 from .features.storage.repositories.history_repository import SqliteHistoryRepository
+from .features.storage.repositories.mcp_call_repository import SqliteMcpCallRepository
 from .features.storage.repositories.memory_repository import SqliteMemoryRepository
 from .features.storage.repositories.project_repository import SqliteProjectRepository
 from .features.storage.repositories.source_repository import SqliteSourceRepository
@@ -27,6 +28,7 @@ class Container:
     sources: SqliteSourceRepository
     history: SqliteHistoryRepository
     projects: SqliteProjectRepository
+    mcp_calls: SqliteMcpCallRepository
     engine: MemoryEngine
     retrieval: RetrievalService
     deletion: DeletionService
@@ -42,6 +44,7 @@ def build_container(settings: Settings | None = None) -> Container:
     return Container(
         settings=settings, conn=conn, memories=memories, sources=sources, history=history,
         projects=SqliteProjectRepository(conn),
+        mcp_calls=SqliteMcpCallRepository(conn),
         engine=MemoryEngine(memories, sources, history),
         retrieval=RetrievalService(memories),
         deletion=DeletionService(memories, sources, history),
