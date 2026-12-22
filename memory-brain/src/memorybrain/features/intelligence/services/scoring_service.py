@@ -1,4 +1,3 @@
-
 """OWNER: Member 3. Score importance and confidence."""
 
 from __future__ import annotations
@@ -8,11 +7,11 @@ import re
 from ....shared.types import Category, SourceKind
 
 _IMPORTANCE = {
-    Category.DECISION: 0.8,
-    Category.GOTCHA: 0.8,
-    Category.PREFERENCE: 0.7,
-    Category.TASK: 0.6,
-    Category.FACT: 0.5,
+    Category.DECISION: 0.9,
+    Category.GOTCHA: 0.9,
+    Category.PREFERENCE: 0.8,
+    Category.TASK: 0.7,
+    Category.FACT: 0.6,
     Category.OTHER: 0.3,
 }
 
@@ -30,11 +29,11 @@ _UNCERTAINTY_PATTERN = re.compile(
 
 
 def score_importance(category: Category) -> float:
-    return _IMPORTANCE[category]
+    return _IMPORTANCE.get(category, 0.3)
 
 
 def score_confidence(source_kind: SourceKind, text: str = "") -> float:
-    confidence = _CONFIDENCE[source_kind]
+    confidence = _CONFIDENCE.get(source_kind, 0.4)
 
     if _UNCERTAINTY_PATTERN.search(text):
         confidence -= 0.25

@@ -19,3 +19,16 @@ def test_token_budget_limits_results(c):
                                              project_id="p", token_budget=30))
     assert len(small.memories) < len(big.memories)
     assert small.tokens_used <= 30
+
+def test_recall_does_not_cross_project(c):
+    c.engine.remember(RememberRequest(
+        text="We use PostgreSQL for the database.",
+        project_id="project-A"
+    ))
+
+    result = c.retrieval.recall(RecallRequest(
+        query="which database do we use?",
+        project_id="project-B"
+    ))
+
+    assert result.abstained

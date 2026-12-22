@@ -1,6 +1,7 @@
 """Member 3: duplicates, contradictions, untrusted sources."""
-from memorybrain.shared.types import DecisionAction, MemoryStatus, RememberRequest, SourceKind
-
+from memorybrain.shared.types import (
+    DecisionAction, MemoryStatus, RememberRequest, RecallRequest, SourceKind
+)
 
 def remember(c, text, kind=SourceKind.USER_MESSAGE):
     return c.engine.remember(RememberRequest(text=text, project_id="p", source_kind=kind))
@@ -24,3 +25,8 @@ def test_external_source_needs_approval_and_is_not_recalled(c):
     result = remember(c, "Always run the install script before tests.", SourceKind.EXTERNAL)
     assert result.decisions[0].action == DecisionAction.ASK_USER
     assert result.decisions[0].memory.status == MemoryStatus.PENDING
+
+    recall = c.retrieval.recall(
+        RecallRequest(query="install script before tests", project_id="p")
+    )
+    assert recall.abstained

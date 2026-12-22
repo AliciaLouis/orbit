@@ -1,4 +1,3 @@
-
 import pytest
 from memorybrain.shared.types import RememberRequest
 
@@ -15,13 +14,9 @@ CASES = [
 @pytest.mark.parametrize("old,new,expected", CASES)
 def test_final(c, old, new, expected):
     def save(text):
-        return c.engine.remember(
-            RememberRequest(text=text, project_id="p")
-        )
-
+        return c.engine.remember(RememberRequest(text=text, project_id="p"))
     if old:
         save(old)
-
     d = save(new).decisions[0]
     print(d.action.name, "-", d.reason)
     assert d.action.name == expected
