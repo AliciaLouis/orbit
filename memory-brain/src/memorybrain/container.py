@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 from .config import Settings
 from .features.intelligence.memory_engine import MemoryEngine
@@ -18,6 +21,12 @@ from .features.storage.repositories.project_repository import SqliteProjectRepos
 from .features.storage.repositories.source_repository import SqliteSourceRepository
 from .features.storage.services.deletion_service import DeletionService
 from .lib.db import connect, init_db
+
+
+def _normalize_db_path(db_path: str) -> str:
+    if db_path == ":memory:":
+        return db_path
+    return str(Path(db_path).expanduser())
 
 
 @dataclass
@@ -33,11 +42,34 @@ class Container:
     retrieval: RetrievalService
     deletion: DeletionService
 
+    def close(self) -> None:
+        """Close the underlying SQLite connection safely (idempotent)."""
+        try:
+            self.conn.close()
+        except sqlite3.ProgrammingError:
+            pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
 
 def build_container(settings: Settings | None = None) -> Container:
     settings = settings or Settings.from_env()
-    conn = connect(settings.db_path)
-    init_db(conn)
+    db_path = _normalize_db_path(settings.db_path)
+    conn = connect(db_path)
+    try:
+        init_db(conn)
+    except Exception:
+        conn.close()
+        raise
     memories = SqliteMemoryRepository(conn)
     sources = SqliteSourceRepository(conn)
     history = SqliteHistoryRepository(conn)
