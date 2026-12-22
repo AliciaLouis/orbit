@@ -10,5 +10,6 @@ from ....shared.types import Memory, MemoryStatus
 
 
 def search(memories: MemoryRepository, project_id: str, query: str, limit: int = 50) -> list[Memory]:
-    return memories.search_keywords(project_id, tokenize(query),
-                                    statuses=[MemoryStatus.ACTIVE], limit=limit)
+    return memories.search_keywords(
+        project_id, tokenize(query), statuses=[MemoryStatus.ACTIVE], limit=limit
+    )
