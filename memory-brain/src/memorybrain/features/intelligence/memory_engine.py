@@ -38,12 +38,18 @@ class MemoryEngine:
         for fact in extract_facts(request.text):
             fact.category = classify(fact.text)
             fact.importance = score_importance(fact.category)
-            fact.confidence = score_confidence(request.source_kind)
+            fact.confidence = score_confidence(request.source_kind, fact.text)
 
-            existing = self.memories.list(request.project_id, [MemoryStatus.ACTIVE], limit=500)
+            existing = self.memories.list(
+                request.project_id,
+                [MemoryStatus.ACTIVE, MemoryStatus.PENDING],
+                limit=500,
+            )
             duplicate = find_duplicate(fact.text, existing)
             contradiction = find_contradiction(fact, existing)
-            action, reason = decide(request.source_kind, duplicate, contradiction)
+            action, reason = decide(
+                request.source_kind, duplicate, contradiction, fact.text
+            )
             decision = MemoryDecision(action=action, fact=fact, reason=reason)
 
             if action in (DecisionAction.STORE, DecisionAction.UPDATE, DecisionAction.ASK_USER):
